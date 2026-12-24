@@ -1,5 +1,5 @@
 import type { ZapReceiptRecord } from '../types/mofunos';
-import { buildSlotKey, getJstDateString, getJstHour } from '../constants/schedule';
+import { buildSlotKey, getFeedSlotForHour, getJstHour } from '../constants/schedule';
 
 export interface RawZapReceiptEvent {
   id: string;
@@ -32,25 +32,35 @@ function extractSenderPubkey(tags: string[][]): string | undefined {
 
 export function classifyZapReceiptsBySlot(
   events: RawZapReceiptEvent[],
-): { acceptedZaps: ZapReceiptRecord[]; overflowZaps: ZapReceiptRecord[] } {
+): {
+  acceptedZaps: ZapReceiptRecord[];
+  overflowZaps: ZapReceiptRecord[];
+  ignoredOutOfSlotCount: number;
+} {
   const sorted = [...events].sort((a, b) => a.created_at - b.created_at);
   const seenSlots = new Set<string>();
   const acceptedZaps: ZapReceiptRecord[] = [];
   const overflowZaps: ZapReceiptRecord[] = [];
+  let ignoredOutOfSlotCount = 0;
 
   for (const ev of sorted) {
     const date = new Date(ev.created_at * 1000);
-    const hour = getJstHour(date);
-    // 6-12時はam枠、18-24時はpm枠。時間外着弾は直近枠に丸めるか必要に応じて除外
-    const slot = hour < 12 ? 'am' : 'pm';
-    const slotKey = `${getJstDateString(date)}_${slot === 'am' ? 'am' : 'pm'}`;
+    const slot = getFeedSlotForHour(getJstHour(date));
+
+    // 6-12時・18-24時以外の着弾は集計しない
+    if (!slot) {
+      ignoredOutOfSlotCount += 1;
+      continue;
+    }
+
+    const slotKey = buildSlotKey(slot, date);
     const bolt11 = ev.tags.find((t) => t[0] === 'bolt11')?.[1] ?? '';
     const record: ZapReceiptRecord = {
       id: ev.id,
       senderPubkey: extractSenderPubkey(ev.tags),
       amountSats: extractAmountSatsFromBolt11(bolt11),
       createdAt: ev.created_at,
-      slotKey: slotKey || buildSlotKey(slot, date),
+      slotKey,
     };
 
     if (!seenSlots.has(slotKey)) {
@@ -61,5 +71,5 @@ export function classifyZapReceiptsBySlot(
     }
   }
 
-  return { acceptedZaps, overflowZaps };
+  return { acceptedZaps, overflowZaps, ignoredOutOfSlotCount };
 }
