@@ -1,1 +1,75 @@
+.mofunos-sprite {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  image-rendering: pixelated;
+}
 
+.mofunos-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.mofunos-head {
+  transform: translateY(-18%) scale(0.55);
+  z-index: 2;
+}
+
+.mofunos-around {
+  transform: scale(1.05);
+  z-index: 3;
+}
+
+.mofunos-egg {
+  width: 64%;
+  height: 78%;
+  border-radius: 50% 50% 46% 46% / 60% 60% 40% 40%;
+  border: 3px solid;
+  animation: mofunos-wobble 2.8s ease-in-out infinite;
+}
+
+.mofunos-sprite.is-sparkling .mofunos-base,
+.mofunos-sprite.is-sparkling .mofunos-egg {
+  filter: drop-shadow(0 0 8px rgba(255, 232, 130, 0.95));
+  animation: mofunos-hop 1.4s ease-in-out infinite;
+}
+
+.mofunos-lawn {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.35) 0 4px, transparent 5px),
+    repeating-linear-gradient(
+      0deg,
+      #bce5b3 0px,
+      #bce5b3 16px,
+      #b2dfaa 16px,
+      #b2dfaa 32px
+    );
+}
+
+.mofunos-lawn.band-afternoon {
+  filter: brightness(1.04) saturate(0.95);
+}
+
+.mofunos-lawn.band-evening {
+  background-color: #88a9b8;
+  filter: hue-rotate(15deg) brightness(0.86);
+}
+
+.mofunos-lawn.band-night {
+  filter: brightness(0.68) contrast(1.05);
+}
+
+@keyframes mofunos-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes mofunos-wobble {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
