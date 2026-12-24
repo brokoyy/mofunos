@@ -92,8 +92,11 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
           alt={headMeta.label}
           className={`mofunos-layer mofunos-head ${headStyle.floatAnim ? 'is-floating' : ''}`}
           style={{
+            inset: 'auto',
             left: '50%',
-            top: '50%',
+            top: '18%',
+            width: `${Math.round(size * headStyle.scaleRatio)}px`,
+            height: 'auto',
             transform: headTransform,
           }}
           draggable={false}
