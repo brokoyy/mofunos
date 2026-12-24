@@ -1,4 +1,5 @@
 import { APP_D_TAG } from '../constants/relays';
+import { calcGrowthStage } from '../constants/schedule';
 import type { PetStatePayload } from '../types/mofunos';
 import { signWithNip07, type SignedNostrEvent } from './auth';
 
@@ -14,6 +15,8 @@ export async function createSignedPetEvent(
   dTag = APP_D_TAG,
 ): Promise<SignedNostrEvent> {
   const createdAt = Math.floor(Date.now() / 1000);
+  const stage = calcGrowthStage(payload.normalFeedUnits);
+
   return signWithNip07({
     pubkey,
     kind: KIND_PET_STATE,
@@ -21,7 +24,7 @@ export async function createSignedPetEvent(
     tags: [
       ['d', dTag],
       ['L', 'mofunos'],
-      ['l', payload.stage ?? 'egg', 'mofunos'],
+      ['l', stage, 'mofunos'],
       ['alt', `mofunos pet: ${payload.name}`],
     ],
     content: JSON.stringify(payload),
