@@ -38,6 +38,7 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
     ? AROUND_ACCESSORIES.find((a) => a.id === accessories.around)
     : undefined;
 
+  const baseSrc = `/sprites/creatures/${species.toLowerCase()}_${color.toLowerCase()}.png`;
   const headStyle = headMeta ? getHeadAccessoryStyle(headMeta.id) : undefined;
   const headTransform = headStyle
     ? `translate(calc(-50% + ${headStyle.offsetXRatio * 100}%), ${
@@ -67,18 +68,21 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
         />
       ) : !baseFailed ? (
         <img
-          src={`/sprites/creatures/${species}-${color}.png`}
+          src={baseSrc}
           alt={`${species} ${color}`}
           className="mofunos-layer mofunos-base"
           draggable={false}
-          onError={() => setBaseFailed(true)}
+          onError={() => {
+            console.warn('[PetSprite] failed to load:', baseSrc);
+            setBaseFailed(true);
+          }}
         />
       ) : (
         <div
           className="mofunos-layer mofunos-base mofunos-fallback"
           aria-label={`${species} ${color}`}
         >
-          {species}
+          {species}_{color}
         </div>
       )}
 
