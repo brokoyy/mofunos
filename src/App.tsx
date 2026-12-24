@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FeedControls } from './components/FeedControls';
 import { LawnPlazaView } from './components/LawnPlazaView';
 import { MyPetView } from './components/MyPetView';
@@ -18,6 +18,12 @@ import {
   UNIT_NORMAL,
 } from './constants/schedule';
 import { getNip07Pubkey, signWithNip07 } from './nostr/auth';
+import {
+  loadCachedPets,
+  loadCachedPubkey,
+  saveCachedPets,
+  saveCachedPubkey,
+} from './nostr/cache';
 import {
   fetchPetEvents,
   fetchZapReceiptsForPubkeys,
@@ -64,17 +70,25 @@ function buildPetRecord(
 }
 
 export const App: React.FC = () => {
+  const initialCache = useMemo(() => loadCachedPets(), []);
   const [tab, setTab] = useState<'my' | 'plaza'>('my');
-  const [myPubkey, setMyPubkey] = useState<string | null>(null);
-  const [pets, setPets] = useState<PetRecord[]>([]);
+  const [myPubkey, setMyPubkey] = useState<string | null>(() => loadCachedPubkey());
+  const [pets, setPets] = useState<PetRecord[]>(() => initialCache?.pets ?? []);
   const [selectedPet, setSelectedPet] = useState<PetRecord | null>(null);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string>(`d-tag: ${APP_D_TAG}`);
+  const [statusMsg, setStatusMsg] = useState<string>(() =>
+    initialCache?.pets.length
+      ? `キャッシュ表示中（${initialCache.pets.length}匹 / 更新確認中...）`
+      : `d-tag: ${APP_D_TAG}`,
+  );
+  const hasCachedRef = useRef(Boolean(initialCache?.pets.length));
 
   const loadPets = useCallback(async () => {
     try {
-      setStatusMsg('リレーから読み込み中...');
+      if (!hasCachedRef.current) {
+        setStatusMsg('リレーから読み込み中...');
+      }
       const events = await fetchPetEvents(APP_D_TAG, DEFAULT_RELAYS);
 
       const parsedEntries = events
@@ -121,10 +135,16 @@ export const App: React.FC = () => {
       });
 
       setPets(records);
+      saveCachedPets(records);
+      hasCachedRef.current = records.length > 0;
       setStatusMsg(`取得完了（${records.length}匹 / d-tag: ${APP_D_TAG}）`);
     } catch (err) {
       console.error(err);
-      setStatusMsg('リレー取得に失敗しました（再試行可能）');
+      setStatusMsg(
+        hasCachedRef.current
+          ? 'リレー更新に失敗（キャッシュ表示中・再試行可能）'
+          : 'リレー取得に失敗しました（再試行可能）',
+      );
     }
   }, []);
 
@@ -142,6 +162,7 @@ export const App: React.FC = () => {
       setIsBusy(true);
       const pk = await getNip07Pubkey();
       setMyPubkey(pk);
+      saveCachedPubkey(pk);
       setStatusMsg('NIP-07 接続完了');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : '接続エラー');
@@ -155,6 +176,7 @@ export const App: React.FC = () => {
       setIsBusy(true);
       const pk = myPubkey ?? (await getNip07Pubkey());
       setMyPubkey(pk);
+      saveCachedPubkey(pk);
       const signed = await createSignedPetEvent(pk, payload, APP_D_TAG);
       await publishPetEvent(signed as never, DEFAULT_RELAYS);
       await loadPets();
@@ -209,7 +231,6 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 試作段階: 本番では WebLN / LNURL-pay 決済完了後に loadPets() で Kind 9735 を再取得する
     setStatusMsg(
       isOwn
         ? `運営宛Zap（${SPECIAL_FEED_SATS} sats）を送って「更新」で Kind 9735 を反映してください`
