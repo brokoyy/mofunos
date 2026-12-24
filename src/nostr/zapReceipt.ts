@@ -1,5 +1,6 @@
 import type { ZapReceiptRecord } from '../types/mofunos';
 import { buildSlotKey, getFeedSlotForHour, getJstHour } from '../constants/schedule';
+import { buildPetAddress } from './petEvent';
 
 export interface RawZapReceiptEvent {
   id: string;
@@ -19,15 +20,45 @@ function extractAmountSatsFromBolt11(bolt11: string): number {
   return num * 100_000_000;
 }
 
-function extractSenderPubkey(tags: string[][]): string | undefined {
+function parseZapRequest(tags: string[][]): {
+  senderPubkey?: string;
+  aTag?: string;
+} {
   const descTag = tags.find((t) => t[0] === 'description')?.[1];
-  if (!descTag) return undefined;
+  if (!descTag) return {};
   try {
-    const zapRequest = JSON.parse(descTag) as { pubkey?: string };
-    return zapRequest.pubkey;
+    const req = JSON.parse(descTag) as {
+      pubkey?: string;
+      tags?: string[][];
+    };
+    const aTag = req.tags?.find((t) => t[0] === 'a')?.[1];
+    return { senderPubkey: req.pubkey, aTag };
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+export function filterZapReceiptsForPet(
+  events: RawZapReceiptEvent[],
+  ownerPubkey: string,
+  dTag: string,
+  operatorPubkey?: string,
+): RawZapReceiptEvent[] {
+  const expectedAddress = buildPetAddress(ownerPubkey, dTag);
+
+  return events.filter((ev) => {
+    const directATag = ev.tags.find((t) => t[0] === 'a')?.[1];
+    const { aTag: reqATag } = parseZapRequest(ev.tags);
+    const targetAddress = directATag ?? reqATag;
+
+    if (targetAddress) {
+      return targetAddress === expectedAddress;
+    }
+
+    // 運営宛Zapのフォールバック（aタグが無いクライアント向け）
+    const pTag = ev.tags.find((t) => t[0] === 'p')?.[1];
+    return pTag === ownerPubkey || (operatorPubkey ? pTag === operatorPubkey : false);
+  });
 }
 
 export function classifyZapReceiptsBySlot(
@@ -47,7 +78,6 @@ export function classifyZapReceiptsBySlot(
     const date = new Date(ev.created_at * 1000);
     const slot = getFeedSlotForHour(getJstHour(date));
 
-    // 6-12時・18-24時以外の着弾は集計しない
     if (!slot) {
       ignoredOutOfSlotCount += 1;
       continue;
@@ -55,9 +85,11 @@ export function classifyZapReceiptsBySlot(
 
     const slotKey = buildSlotKey(slot, date);
     const bolt11 = ev.tags.find((t) => t[0] === 'bolt11')?.[1] ?? '';
+    const { senderPubkey } = parseZapRequest(ev.tags);
+
     const record: ZapReceiptRecord = {
       id: ev.id,
-      senderPubkey: extractSenderPubkey(ev.tags),
+      senderPubkey,
       amountSats: extractAmountSatsFromBolt11(bolt11),
       createdAt: ev.created_at,
       slotKey,
