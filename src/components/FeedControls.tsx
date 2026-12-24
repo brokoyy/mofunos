@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { SPECIAL_FEED_SATS } from '../constants/relays';
-import { getActiveFeedSlot } from '../constants/schedule';
+import { getActiveFeedSlot, getNextFeedSlotCountdown } from '../constants/schedule';
 
 interface FeedControlsProps {
   isOwnPet: boolean;
@@ -19,13 +19,24 @@ export const FeedControls: React.FC<FeedControlsProps> = ({
   onFeedNormal,
   onFeedSpecial,
 }) => {
-  const slot = getActiveFeedSlot();
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const slot = getActiveFeedSlot(now);
+  const nextSlot = getNextFeedSlotCountdown(now);
+
   const slotLabel =
     slot === 'am'
       ? 'あさごはん枠（6〜12時）'
       : slot === 'pm'
         ? 'よるごはん枠（18〜24時）'
-        : 'おやすみ・おひるね中';
+        : nextSlot
+          ? `枠外：${nextSlot.label}まで ${nextSlot.formatted}`
+          : 'おやすみ・おひるね中';
 
   return (
     <div className="mofunos-feed-controls">
