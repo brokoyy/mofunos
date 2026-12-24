@@ -75,6 +75,7 @@
   box-sizing: border-box;
   overflow: hidden;
   border-radius: 12px;
+  padding: 12px;
   background:
     radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.35) 0 4px, transparent 5px),
     repeating-linear-gradient(
@@ -97,6 +98,66 @@
 
 .mofunos-lawn.band-night {
   filter: brightness(0.68) contrast(1.05);
+}
+
+.mofunos-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.mofunos-lawn-scatter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  min-height: 140px;
+  padding-bottom: 16px;
+}
+
+.mofunos-lawn-item {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  margin: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transform: translateY(var(--scatter-y, 0px));
+}
+
+.mofunos-nameplate {
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mofunos-feed-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mofunos-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mofunos-btn-row .mofunos-btn {
+  flex: 1 1 140px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @keyframes mofunos-hop {
