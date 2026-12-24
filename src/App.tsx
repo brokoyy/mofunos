@@ -5,7 +5,12 @@ import { MyPetView } from './components/MyPetView';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PetSprite } from './components/PetSprite';
 import { WardrobeModal } from './components/WardrobeModal';
-import { APP_D_TAG, DEFAULT_RELAYS, SPECIAL_FEED_SATS } from './constants/relays';
+import {
+  APP_D_TAG,
+  DEFAULT_RELAYS,
+  OPERATOR_PUBKEY,
+  SPECIAL_FEED_SATS,
+} from './constants/relays';
 import {
   calcGrowthStage,
   getCurrentSlotKey,
@@ -13,22 +18,32 @@ import {
   UNIT_NORMAL,
 } from './constants/schedule';
 import { getNip07Pubkey, signWithNip07 } from './nostr/auth';
-import { fetchPetEvents, publishPetEvent } from './nostr/client';
+import {
+  fetchPetEvents,
+  fetchZapReceiptsForPubkeys,
+  publishPetEvent,
+} from './nostr/client';
 import { createSignedPetEvent, parsePetPayload } from './nostr/petEvent';
-import { classifyZapReceiptsBySlot } from './nostr/zapReceipt';
-import type { EquippedAccessories, PetRecord, PetStatePayload } from './types/mofunos';
+import {
+  classifyZapReceiptsBySlot,
+  filterZapReceiptsForPet,
+} from './nostr/zapReceipt';
+import type {
+  EquippedAccessories,
+  PetRecord,
+  PetStatePayload,
+} from './types/mofunos';
 import './styles/pixel.css';
 
-function hydratePetRecord(
+function buildPetRecord(
   pubkey: string,
   dTag: string,
   eventId: string,
   updatedAt: number,
   payload: PetStatePayload,
-  rawZaps = [] as ReturnType<typeof classifyZapReceiptsBySlot>['acceptedZaps'],
+  acceptedZaps: PetRecord['acceptedZaps'],
+  overflowZaps: PetRecord['overflowZaps'],
 ): PetRecord {
-  const acceptedZaps = rawZaps;
-  const overflowZaps: PetRecord['overflowZaps'] = [];
   const totalUnits = payload.normalFeedUnits + acceptedZaps.length * 3;
   const sparkleSlot = getSparkleWindowSlotKey();
   const isSparklingNow = acceptedZaps.some((z) => z.slotKey === sparkleSlot);
@@ -59,16 +74,54 @@ export const App: React.FC = () => {
 
   const loadPets = useCallback(async () => {
     try {
+      setStatusMsg('リレーから読み込み中...');
       const events = await fetchPetEvents(APP_D_TAG, DEFAULT_RELAYS);
-      const records: PetRecord[] = [];
-      for (const ev of events) {
-        const payload = parsePetPayload(ev.content);
-        if (!payload) continue;
-        records.push(
-          hydratePetRecord(ev.pubkey, APP_D_TAG, ev.id, ev.created_at, payload),
+
+      const parsedEntries = events
+        .map((ev) => ({ ev, payload: parsePetPayload(ev.content) }))
+        .filter(
+          (
+            x,
+          ): x is {
+            ev: (typeof events)[number];
+            payload: NonNullable<ReturnType<typeof parsePetPayload>>;
+          } => Boolean(x.payload),
         );
-      }
+
+      const targetPubkeys = Array.from(
+        new Set([
+          ...parsedEntries.map((x) => x.ev.pubkey),
+          ...(OPERATOR_PUBKEY ? [OPERATOR_PUBKEY] : []),
+        ]),
+      );
+
+      const allZaps = await fetchZapReceiptsForPubkeys(
+        targetPubkeys,
+        DEFAULT_RELAYS,
+      );
+
+      const records: PetRecord[] = parsedEntries.map(({ ev, payload }) => {
+        const petZaps = filterZapReceiptsForPet(
+          allZaps,
+          ev.pubkey,
+          APP_D_TAG,
+          OPERATOR_PUBKEY || undefined,
+        );
+        const { acceptedZaps, overflowZaps } = classifyZapReceiptsBySlot(petZaps);
+
+        return buildPetRecord(
+          ev.pubkey,
+          APP_D_TAG,
+          ev.id,
+          ev.created_at,
+          payload,
+          acceptedZaps,
+          overflowZaps,
+        );
+      });
+
       setPets(records);
+      setStatusMsg(`取得完了（${records.length}匹 / d-tag: ${APP_D_TAG}）`);
     } catch (err) {
       console.error(err);
       setStatusMsg('リレー取得に失敗しました（再試行可能）');
@@ -105,6 +158,7 @@ export const App: React.FC = () => {
       const signed = await createSignedPetEvent(pk, payload, APP_D_TAG);
       await publishPetEvent(signed as never, DEFAULT_RELAYS);
       await loadPets();
+      setTab('my');
       setStatusMsg('もふのすを誕生させました！');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : '作成エラー');
@@ -133,7 +187,11 @@ export const App: React.FC = () => {
         normalFeedUnits: myPet.payload.normalFeedUnits + UNIT_NORMAL,
         fedSlots: [...myPet.payload.fedSlots, currentSlotKey],
       };
-      const signed = await createSignedPetEvent(myPet.pubkey, nextPayload, APP_D_TAG);
+      const signed = await createSignedPetEvent(
+        myPet.pubkey,
+        nextPayload,
+        APP_D_TAG,
+      );
       await publishPetEvent(signed as never, DEFAULT_RELAYS);
       await loadPets();
       setStatusMsg('ふつうのごはんをあげました（+1.0）');
@@ -145,36 +203,19 @@ export const App: React.FC = () => {
   };
 
   const handleFeedSpecial = async (target: PetRecord) => {
-    if (!currentSlotKey) return;
     const isOwn = target.pubkey === myPubkey;
-    // 試作段階: 本番では LNURL / WebLN 決済完了後に Kind 9735 をリレーから再取得する
-    const dummyReceipt = classifyZapReceiptsBySlot([
-      {
-        id: `local_${Date.now()}`,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [],
-      },
-    ]);
-    setPets((prev) =>
-      prev.map((p) => {
-        if (p.pubkey !== target.pubkey) return p;
-        const merged = [...p.acceptedZaps, ...dummyReceipt.acceptedZaps];
-        return hydratePetRecord(
-          p.pubkey,
-          p.dTag,
-          p.eventId,
-          p.updatedAt,
-          p.payload,
-          merged,
-        );
-      }),
-    );
-    setSelectedPet(null);
+    if (!currentSlotKey) {
+      setStatusMsg('枠外のためスペシャルごはんは集計されません');
+      return;
+    }
+
+    // 試作段階: 本番では WebLN / LNURL-pay 決済完了後に loadPets() で Kind 9735 を再取得する
     setStatusMsg(
       isOwn
-        ? `運営宛スペシャルごはん（${SPECIAL_FEED_SATS} sats / +1.5）を記録`
-        : `飼い主宛スペシャルごはん（${SPECIAL_FEED_SATS} sats / +1.5）を記録`,
+        ? `運営宛Zap（${SPECIAL_FEED_SATS} sats）を送って「更新」で Kind 9735 を反映してください`
+        : `飼い主宛Zap（${SPECIAL_FEED_SATS} sats）を送って「更新」で Kind 9735 を反映してください`,
     );
+    setSelectedPet(null);
   };
 
   const handleUpdateAccessories = async (next: EquippedAccessories) => {
@@ -185,10 +226,16 @@ export const App: React.FC = () => {
         ...myPet.payload,
         accessories: next,
       };
-      const signed = await createSignedPetEvent(myPet.pubkey, nextPayload, APP_D_TAG);
+      const signed = await createSignedPetEvent(
+        myPet.pubkey,
+        nextPayload,
+        APP_D_TAG,
+      );
       await publishPetEvent(signed as never, DEFAULT_RELAYS);
       await loadPets();
       setStatusMsg('きせかえを更新しました');
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'きせかえ更新エラー');
     } finally {
       setIsBusy(false);
     }
@@ -207,6 +254,8 @@ export const App: React.FC = () => {
       });
       await publishPetEvent(signed as never, DEFAULT_RELAYS);
       setStatusMsg('タイムラインに投稿しました');
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : '投稿エラー');
     } finally {
       setIsBusy(false);
     }
@@ -217,13 +266,23 @@ export const App: React.FC = () => {
       <header className="mofunos-header">
         <h1>もふのす</h1>
         <div className="mofunos-header-actions">
-          <button type="button" className="mofunos-btn small" onClick={loadPets}>
+          <button
+            type="button"
+            className="mofunos-btn small"
+            onClick={() => void loadPets()}
+            disabled={isBusy}
+          >
             更新
           </button>
           {myPubkey ? (
             <span className="mofunos-pk">{myPubkey.slice(0, 8)}...</span>
           ) : (
-            <button type="button" className="mofunos-btn small primary" onClick={handleConnect}>
+            <button
+              type="button"
+              className="mofunos-btn small primary"
+              onClick={() => void handleConnect()}
+              disabled={isBusy}
+            >
               NIP-07ログイン
             </button>
           )}
@@ -255,7 +314,7 @@ export const App: React.FC = () => {
           canFeedNormal={canFeedNormal}
           canFeedSpecial={canFeedSpecial(myPet)}
           isBusy={isBusy}
-          onFeedNormal={handleFeedNormal}
+          onFeedNormal={() => void handleFeedNormal()}
           onFeedSpecial={() => void handleFeedSpecial(myPet)}
           onOpenWardrobe={() => setWardrobeOpen(true)}
           onShare={() => void handleShare()}
@@ -285,7 +344,10 @@ export const App: React.FC = () => {
       )}
 
       {selectedPet && (
-        <div className="mofunos-modal-backdrop" onClick={() => setSelectedPet(null)}>
+        <div
+          className="mofunos-modal-backdrop"
+          onClick={() => setSelectedPet(null)}
+        >
           <div className="mofunos-modal" onClick={(e) => e.stopPropagation()}>
             <h3>{selectedPet.payload.name}</h3>
             <div className="mofunos-preview-box">
