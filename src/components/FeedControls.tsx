@@ -38,6 +38,10 @@ export const FeedControls: React.FC<FeedControlsProps> = ({
           ? `枠外：${nextSlot.label}まで ${nextSlot.formatted}`
           : 'おやすみ・おひるね中';
 
+  const specialLabel = canFeedSpecial
+    ? `SPごはん (${SPECIAL_FEED_SATS}sats / +1.5)`
+    : 'SP枠満席';
+
   return (
     <div className="mofunos-feed-controls">
       <div className="mofunos-slot-badge">{slotLabel}</div>
@@ -48,6 +52,7 @@ export const FeedControls: React.FC<FeedControlsProps> = ({
             type="button"
             className="mofunos-btn"
             disabled={!canFeedNormal || isBusy}
+            aria-busy={isBusy}
             onClick={onFeedNormal}
           >
             {canFeedNormal ? 'ふつうのごはん (+1.0)' : 'この枠は済'}
@@ -58,11 +63,11 @@ export const FeedControls: React.FC<FeedControlsProps> = ({
           type="button"
           className="mofunos-btn zap"
           disabled={!canFeedSpecial || isBusy}
+          aria-busy={isBusy}
+          title={`スペシャルごはん (${SPECIAL_FEED_SATS} sats / +1.5)`}
           onClick={onFeedSpecial}
         >
-          {canFeedSpecial
-            ? `スペシャルごはん (${SPECIAL_FEED_SATS} sats / +1.5)`
-            : 'この枠のSP枠は満席'}
+          {specialLabel}
         </button>
       </div>
     </div>
