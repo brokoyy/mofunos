@@ -1,5 +1,5 @@
-import { FeedControls } from './components/FeedControls';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FeedControls } from './components/FeedControls';
 import { LawnPlazaView } from './components/LawnPlazaView';
 import { MyPetView } from './components/MyPetView';
 import { OnboardingModal } from './components/OnboardingModal';
