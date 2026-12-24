@@ -18,8 +18,10 @@
 }
 
 .mofunos-around {
-  transform: scale(1.05);
-  z-index: 1;
+  z-index: 3;
+  transform-origin: center center;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.75));
+  animation: mofunos-around-float 2.6s ease-in-out infinite;
 }
 
 .mofunos-base {
@@ -27,7 +29,7 @@
 }
 
 .mofunos-head {
-  z-index: 3;
+  z-index: 4;
   transform-origin: center center;
 }
 
@@ -64,7 +66,7 @@
 .mofunos-sparkle-overlay {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: 5;
   pointer-events: none;
 }
 
@@ -160,6 +162,15 @@
   text-overflow: ellipsis;
 }
 
+@keyframes mofunos-around-float {
+  0%, 100% {
+    transform: translateY(0px) scale(1.12);
+  }
+  50% {
+    transform: translateY(-7px) scale(1.16);
+  }
+}
+
 @keyframes mofunos-hop {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-6px); }
@@ -173,4 +184,14 @@
 @keyframes mofunos-float {
   0%, 100% { margin-top: 0px; }
   50% { margin-top: -5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mofunos-around,
+  .mofunos-head.is-floating,
+  .mofunos-egg,
+  .mofunos-sprite.is-sparkling .mofunos-base,
+  .mofunos-sprite.is-sparkling .mofunos-egg {
+    animation: none;
+  }
 }
