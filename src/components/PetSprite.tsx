@@ -1,5 +1,9 @@
-import React from 'react';
-import { AROUND_ACCESSORIES, HEAD_ACCESSORIES } from '../constants/accessories';
+import React, { useEffect, useState } from 'react';
+import {
+  AROUND_ACCESSORIES,
+  getHeadAccessoryStyle,
+  HEAD_ACCESSORIES,
+} from '../constants/accessories';
 import { COLOR_LIST } from '../constants/colors';
 import type { ColorId, EquippedAccessories, GrowthStage, SpeciesId } from '../types/mofunos';
 
@@ -20,6 +24,12 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
   isSparkling = false,
   size = 96,
 }) => {
+  const [baseFailed, setBaseFailed] = useState(false);
+
+  useEffect(() => {
+    setBaseFailed(false);
+  }, [species, color, stage]);
+
   const colorMeta = COLOR_LIST.find((c) => c.id === color) ?? COLOR_LIST[0];
   const headMeta = accessories.head
     ? HEAD_ACCESSORIES.find((a) => a.id === accessories.head)
@@ -28,40 +38,60 @@ export const PetSprite: React.FC<PetSpriteProps> = ({
     ? AROUND_ACCESSORIES.find((a) => a.id === accessories.around)
     : undefined;
 
+  const headStyle = headMeta ? getHeadAccessoryStyle(headMeta.id) : undefined;
+  const headTransform = headStyle
+    ? `translate(calc(-50% + ${headStyle.offsetXRatio * 100}%), ${
+        headStyle.offsetYRatio * 100
+      }%) scale(${headStyle.scaleRatio}) rotate(${headStyle.rotateDeg ?? 0}deg)`
+    : undefined;
+
   return (
     <div
       className={`mofunos-sprite ${isSparkling ? 'is-sparkling' : ''}`}
       style={{ width: size, height: size }}
     >
+      {stage !== 'egg' && aroundMeta && (
+        <img
+          src={aroundMeta.filePath}
+          alt={aroundMeta.label}
+          className="mofunos-layer mofunos-around"
+          draggable={false}
+        />
+      )}
+
       {stage === 'egg' ? (
         <div
           className="mofunos-egg"
           style={{ backgroundColor: colorMeta.eggHex, borderColor: colorMeta.swatchHex }}
           aria-label="たまご"
         />
-      ) : (
+      ) : !baseFailed ? (
         <img
           src={`/sprites/creatures/${species}-${color}.png`}
           alt={`${species} ${color}`}
           className="mofunos-layer mofunos-base"
           draggable={false}
+          onError={() => setBaseFailed(true)}
         />
+      ) : (
+        <div
+          className="mofunos-layer mofunos-base mofunos-fallback"
+          aria-label={`${species} ${color}`}
+        >
+          {species}
+        </div>
       )}
 
-      {stage !== 'egg' && headMeta && (
+      {stage !== 'egg' && headMeta && headStyle && (
         <img
           src={headMeta.filePath}
           alt={headMeta.label}
-          className="mofunos-layer mofunos-head"
-          draggable={false}
-        />
-      )}
-
-      {stage !== 'egg' && aroundMeta && (
-        <img
-          src={aroundMeta.filePath}
-          alt={aroundMeta.label}
-          className="mofunos-layer mofunos-around"
+          className={`mofunos-layer mofunos-head ${headStyle.floatAnim ? 'is-floating' : ''}`}
+          style={{
+            left: '50%',
+            top: '50%',
+            transform: headTransform,
+          }}
           draggable={false}
         />
       )}
