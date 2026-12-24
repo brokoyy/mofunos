@@ -8,34 +8,42 @@ export const UNIT_SPECIAL = 3;
 export const UNITS_EGG_TO_BABY = 14 * 2;
 export const UNITS_BABY_TO_KIDS = 74 * 2;
 
-export function getJstDateString(date = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Tokyo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
-  const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
-  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
-  const d = parts.find((p) => p.type === 'day')?.value ?? '01';
-  return `${y}-${m}-${d}`;
+function toJstParts(date: Date) {
+  const jst = new Date(date.getTime() + JST_OFFSET_MS);
+  return {
+    year: jst.getUTCFullYear(),
+    month: jst.getUTCMonth() + 1,
+    day: jst.getUTCDate(),
+    hour: jst.getUTCHours(),
+    minute: jst.getUTCMinutes(),
+    second: jst.getUTCSeconds(),
+  };
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+export function getJstDateString(date = new Date()): string {
+  const p = toJstParts(date);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
 }
 
 export function getJstHour(date = new Date()): number {
-  const hourStr = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Tokyo',
-    hour: '2-digit',
-    hour12: false,
-  }).format(date);
-  return Number(hourStr);
+  return toJstParts(date).hour;
 }
 
-export function getActiveFeedSlot(date = new Date()): FeedSlotKey | null {
-  const hour = getJstHour(date);
+/** 6-12時は 'am'、18-24時は 'pm'、それ以外は null（枠外） */
+export function getFeedSlotForHour(hour: number): FeedSlotKey | null {
   if (hour >= 6 && hour < 12) return 'am';
   if (hour >= 18 && hour < 24) return 'pm';
   return null;
+}
+
+export function getActiveFeedSlot(date = new Date()): FeedSlotKey | null {
+  return getFeedSlotForHour(getJstHour(date));
 }
 
 export function getTimeBand(date = new Date()): TimeBand {
@@ -55,7 +63,50 @@ export function getCurrentSlotKey(date = new Date()): string | null {
   return slot ? buildSlotKey(slot, date) : null;
 }
 
-/** 次の食事枠までの「現在キラキラ有効枠キー」を返す（6-12時はam、12-18時もam枠の余韻、18-24時はpm、0-6時は前日pm枠の余韻） */
+export interface NextSlotInfo {
+  slot: FeedSlotKey;
+  label: string;
+  remainingMs: number;
+  formatted: string;
+}
+
+/** 枠外時の次のごはん枠までの残り時間を計算 */
+export function getNextFeedSlotCountdown(date = new Date()): NextSlotInfo | null {
+  if (getActiveFeedSlot(date) !== null) return null;
+
+  const p = toJstParts(date);
+  const jstNowMs = date.getTime() + JST_OFFSET_MS;
+  const jstMidnightMs = Date.UTC(p.year, p.month - 1, p.day, 0, 0, 0, 0);
+
+  let targetSlot: FeedSlotKey;
+  let targetJstMs: number;
+
+  if (p.hour < 6) {
+    targetSlot = 'am';
+    targetJstMs = jstMidnightMs + 6 * 60 * 60 * 1000;
+  } else if (p.hour < 18) {
+    targetSlot = 'pm';
+    targetJstMs = jstMidnightMs + 18 * 60 * 60 * 1000;
+  } else {
+    targetSlot = 'am';
+    targetJstMs = jstMidnightMs + 30 * 60 * 60 * 1000;
+  }
+
+  const remainingMs = Math.max(0, targetJstMs - jstNowMs);
+  const totalSec = Math.floor(remainingMs / 1000);
+  const hh = Math.floor(totalSec / 3600);
+  const mm = Math.floor((totalSec % 3600) / 60);
+  const ss = totalSec % 60;
+
+  return {
+    slot: targetSlot,
+    label: targetSlot === 'am' ? 'あさごはん枠（6:00）' : 'よるごはん枠（18:00）',
+    remainingMs,
+    formatted: `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`,
+  };
+}
+
+/** 次の食事枠までの「現在キラキラ有効枠キー」を返す */
 export function getSparkleWindowSlotKey(date = new Date()): string {
   const hour = getJstHour(date);
   const today = getJstDateString(date);
